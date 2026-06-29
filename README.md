@@ -58,3 +58,5 @@ To run without Docker (useful if you need direct access to host GPU for Whisper)
    ```
 
 The platform is built to be modular, so the basic rule-based classifier in `app/workers/tasks.py` can be easily swapped out for an LLM (like Google Gemini) when you are ready to scale the AI capabilities.
+
+
