@@ -1,6 +1,6 @@
 # AI Video Clipping Platform
 
-An industry-level, SaaS-ready platform that uses AI to automatically extract meaningful short clips from long videos based on emotions and keywords.
+An industry-level, SaaS-ready platform that uses AI to automatically extract meaningful short clips from long videos based on emotions and keywords
 
 ## Architecture
 - **Frontend**: Next.js 14 (App Router) + Tailwind CSS
