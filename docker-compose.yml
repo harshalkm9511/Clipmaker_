@@ -1,0 +1,79 @@
+
+
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: videoclips
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  backend:
+    build: 
+      context: ./backend
+    ports:
+      - "8000:8000"
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    environment:
+      - DATABASE_URL=postgresql://user:password@db:5432/videoclips
+      - REDIS_URL=redis://redis:6379/0
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - STORAGE_PATH=/app/storage_data
+      - GEMINI_API_KEY=AIzaSyCabOl81D57zv_dP_SMZozTy2gT_mp3t-o
+      - DEBUG=true
+    volumes:
+      - ./backend:/app
+      - storage_data:/app/storage_data
+    depends_on:
+      - db
+      - redis
+    restart: always
+
+  worker:
+    build: 
+      context: ./backend
+    command: watchmedo auto-restart --directory=./app --pattern="*.py" --recursive -- celery -A app.workers.tasks worker --loglevel=info
+    environment:
+      - DATABASE_URL=postgresql://user:password@db:5432/videoclips
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - STORAGE_PATH=/app/storage_data
+      - GEMINI_API_KEY=AIzaSyCabOl81D57zv_dP_SMZozTy2gT_mp3t-o
+      - DEBUG=true
+    volumes:
+      - ./backend:/app
+      - storage_data:/app/storage_data
+    depends_on:
+      - db
+      - redis
+    restart: always
+
+  frontend:
+    build:
+      context: ./frontend
+      target: deps
+    command: npm run dev -- --hostname 0.0.0.0
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - NEXT_TELEMETRY_DISABLED=1
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+      - /app/.next
+    restart: always
+
+volumes:
+  postgres_data:
+  storage_data:
