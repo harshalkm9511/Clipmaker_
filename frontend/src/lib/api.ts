@@ -176,6 +176,9 @@ export async function updateClip(_clipId: string, _updates: Partial<Clip>): Prom
 }
 
 export async function deleteProject(_projectId: string): Promise<void> {
-  void _projectId;
-  await wait(1000);
+  await api.delete(`/projects/${_projectId}`);
+}
+
+export async function deleteClip(clipId: string): Promise<void> {
+  await api.delete(`/videos/clips/${clipId}`);
 }

@@ -1,10 +1,14 @@
-import { Download, PlayCircle, Scissors } from "lucide-react";
+"use client";
+
+import { Download, PlayCircle, Scissors, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { getClipPlaybackUrl } from "@/lib/api";
+import { useDeleteClip } from "@/hooks/useClips";
 import { formatClipLength } from "@/lib/format";
 import { Clip } from "@/types/api";
 
@@ -17,6 +21,20 @@ export function ClipCard({
   projectId?: string;
   showPreview?: boolean;
 }) {
+  const deleteClipMutation = useDeleteClip();
+  const [error, setError] = useState<string | null>(null);
+
+  const handleDelete = () => {
+    if (!window.confirm("Delete this clip? This action cannot be undone.")) {
+      return;
+    }
+
+    setError(null);
+    deleteClipMutation.mutate(clip.id, {
+      onError: () => setError("Could not delete clip."),
+    });
+  };
+
   return (
     <Card className="overflow-hidden">
       <div className="relative border-b border-white/[0.08] bg-black">
@@ -57,7 +75,19 @@ export function ClipCard({
               </Button>
             </Link>
           ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Delete clip"
+            disabled={deleteClipMutation.isPending}
+            onClick={handleDelete}
+          >
+            <Trash2 className="h-4 w-4" />
+          </Button>
         </div>
+        {deleteClipMutation.isPending ? <p className="text-xs text-slate-500">Deleting clip...</p> : null}
+        {error ? <p className="text-xs text-rose-300">{error}</p> : null}
       </CardContent>
     </Card>
   );

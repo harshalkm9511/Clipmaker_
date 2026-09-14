@@ -15,4 +15,4 @@ alembic
 openai
 email-validator
 watchdog
-mediapipe
+mediapipe==0.10.21

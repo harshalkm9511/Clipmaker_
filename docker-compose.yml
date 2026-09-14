@@ -12,6 +12,51 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
+  db-identity:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: identity
+    volumes:
+      - identity_postgres_data:/var/lib/postgresql/data
+
+  db-workspace:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: workspace
+    volumes:
+      - workspace_postgres_data:/var/lib/postgresql/data
+
+  db-processing:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: processing
+    volumes:
+      - processing_postgres_data:/var/lib/postgresql/data
+
+  db-media-intelligence:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: media_intelligence
+    volumes:
+      - media_intelligence_postgres_data:/var/lib/postgresql/data
+
+  db-rendering:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: user
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: rendering
+    volumes:
+      - rendering_postgres_data:/var/lib/postgresql/data
+
   redis:
     image: redis:7-alpine
     ports:
@@ -29,7 +74,13 @@ services:
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - STORAGE_PATH=/app/storage_data
-      - GEMINI_API_KEY=AIzaSyCabOl81D57zv_dP_SMZozTy2gT_mp3t-o
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - PROCESSING_ORCHESTRATOR_URL=http://processing-orchestrator:8001
+      - WORKSPACE_ASSET_URL=http://workspace-asset:8002
+      - MEDIA_INTELLIGENCE_URL=http://media-intelligence:8003
+      - RENDERING_DELIVERY_URL=http://rendering-delivery:8004
+      - IDENTITY_SERVICE_URL=http://identity:8005
       - DEBUG=true
     volumes:
       - ./backend:/app
@@ -42,13 +93,17 @@ services:
   worker:
     build: 
       context: ./backend
-    command: watchmedo auto-restart --directory=./app --pattern="*.py" --recursive -- celery -A app.workers.tasks worker --loglevel=info
+    command: watchmedo auto-restart --directory=./app --pattern="*.py" --recursive -- celery -A app.workers.tasks worker --loglevel=info --concurrency=1
     environment:
       - DATABASE_URL=postgresql://user:password@db:5432/videoclips
       - CELERY_BROKER_URL=redis://redis:6379/0
       - CELERY_RESULT_BACKEND=redis://redis:6379/0
       - STORAGE_PATH=/app/storage_data
-      - GEMINI_API_KEY=AIzaSyCabOl81D57zv_dP_SMZozTy2gT_mp3t-o
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - PROCESSING_ORCHESTRATOR_URL=http://processing-orchestrator:8001
+      - WORKSPACE_ASSET_URL=http://workspace-asset:8002
+      - MEDIA_INTELLIGENCE_URL=http://media-intelligence:8003
+      - RENDERING_DELIVERY_URL=http://rendering-delivery:8004
       - DEBUG=true
     volumes:
       - ./backend:/app
@@ -56,13 +111,121 @@ services:
     depends_on:
       - db
       - redis
+      - rendering-delivery
+      - workspace-asset
+    restart: always
+
+  processing-orchestrator:
+    build:
+      context: ./backend
+      dockerfile: services/processing-orchestrator/Dockerfile
+    ports:
+      - "8001:8001"
+    command: sh -c "alembic -c alembic.ini upgrade head && uvicorn processing_orchestrator.main:app --host 0.0.0.0 --port 8001"
+    environment:
+      - DATABASE_URL=postgresql://user:password@db-processing:5432/processing
+      - CELERY_BROKER_URL=redis://redis:6379/0
+      - CELERY_RESULT_BACKEND=redis://redis:6379/0
+      - STORAGE_PATH=/app/storage_data
+      - MEDIA_INTELLIGENCE_URL=http://media-intelligence:8003
+      - WORKSPACE_ASSET_URL=http://workspace-asset:8002
+      - RENDERING_DELIVERY_URL=http://rendering-delivery:8004
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - DEBUG=true
+    volumes:
+      - ./backend:/app
+      - storage_data:/app/storage_data
+    depends_on:
+      - db-processing
+      - redis
+      - workspace-asset
+      - rendering-delivery
+    restart: always
+
+  workspace-asset:
+    build:
+      context: ./backend
+      dockerfile: services/workspace-asset/Dockerfile
+    ports:
+      - "8002:8002"
+    command: sh -c "alembic -c alembic.ini upgrade head && uvicorn workspace_asset.main:app --host 0.0.0.0 --port 8002"
+    environment:
+      - DATABASE_URL=postgresql://user:password@db-workspace:5432/workspace
+      - STORAGE_PATH=/app/storage_data
+      - MEDIA_INTELLIGENCE_URL=http://media-intelligence:8003
+      - DEBUG=true
+    volumes:
+      - ./backend:/app
+      - storage_data:/app/storage_data
+    depends_on:
+      - db-workspace
+      - media-intelligence
+    restart: always
+
+  media-intelligence:
+    build:
+      context: ./backend
+      dockerfile: services/media-intelligence/Dockerfile
+    ports:
+      - "8003:8003"
+    command: sh -c "alembic -c alembic.ini upgrade head && uvicorn media_intelligence.main:app --host 0.0.0.0 --port 8003"
+    environment:
+      - DATABASE_URL=postgresql://user:password@db-media-intelligence:5432/media_intelligence
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - MEDIA_INTELLIGENCE_INTERNAL_CALLER=processing-worker
+      - DEBUG=true
+    volumes:
+      - ./backend:/app
+      - storage_data:/app/storage_data
+    depends_on:
+      - db-media-intelligence
+    restart: always
+
+  rendering-delivery:
+    build:
+      context: ./backend
+      dockerfile: services/rendering-delivery/Dockerfile
+    ports:
+      - "8004:8004"
+    command: sh -c "alembic -c alembic.ini upgrade head && uvicorn rendering_delivery.main:app --host 0.0.0.0 --port 8004"
+    environment:
+      - DATABASE_URL=postgresql://user:password@db-rendering:5432/rendering
+      - STORAGE_PATH=/app/storage_data
+      - MEDIA_INTELLIGENCE_URL=http://media-intelligence:8003
+      - RENDERING_DELIVERY_INTERNAL_CALLER=processing-worker
+      - DEBUG=true
+    volumes:
+      - ./backend:/app
+      - storage_data:/app/storage_data
+    depends_on:
+      - db-rendering
+      - media-intelligence
+    restart: always
+
+  identity:
+    build:
+      context: ./backend
+      dockerfile: services/identity/Dockerfile
+    ports:
+      - "8005:8005"
+    command: sh -c "alembic -c alembic.ini upgrade head && uvicorn identity.main:app --host 0.0.0.0 --port 8005"
+    environment:
+      - DATABASE_URL=postgresql://user:password@db-identity:5432/identity
+      - SECRET_KEY=${SECRET_KEY:?SECRET_KEY must be set}
+      - ALGORITHM=${ALGORITHM:-HS256}
+      - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-10080}
+      - IDENTITY_INTERNAL_CALLER=backend
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - db-identity
     restart: always
 
   frontend:
     build:
       context: ./frontend
       target: deps
-    command: npm run dev -- --hostname 0.0.0.0
+    command: sh -c "find /app/.next -mindepth 1 -delete 2>/dev/null || true; npm run dev -- --hostname 0.0.0.0"
     ports:
       - "3000:3000"
     environment:
@@ -76,4 +239,9 @@ services:
 
 volumes:
   postgres_data:
+  identity_postgres_data:
+  workspace_postgres_data:
+  processing_postgres_data:
+  media_intelligence_postgres_data:
+  rendering_postgres_data:
   storage_data:

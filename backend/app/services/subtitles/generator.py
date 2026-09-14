@@ -1,7 +1,5 @@
 import os
 import logging
-from sqlalchemy.orm import Session
-from app.models import TranscriptWord, TranscriptSegment, Transcript
 
 from .chunking import chunk_words
 from .ass_builder import generate_ass_script
@@ -9,23 +7,14 @@ from .styles import get_style_preset, format_style_line
 
 logger = logging.getLogger(__name__)
 
-def generate_subtitles_for_clip(db: Session, video_id: str, clip_start: float, clip_end: float, output_path: str, preset: str = "shorts") -> bool:
+def generate_subtitles_from_words(words, clip_start: float, output_path: str, preset: str = "shorts") -> bool:
     """
     Queries words for a clip, chunks them, and generates an ASS file.
     All subtitle timestamps are shifted to be relative to the clip start (0.0).
     """
     try:
-        # Get transcript words within the clip range
-        words = db.query(TranscriptWord)\
-            .join(TranscriptSegment)\
-            .join(Transcript)\
-            .filter(Transcript.video_id == video_id)\
-            .filter(TranscriptWord.start_time < clip_end)\
-            .filter(TranscriptWord.end_time > clip_start)\
-            .order_by(TranscriptWord.start_time).all()
-            
         if not words:
-            logger.info(f"No words found for clip range {clip_start}-{clip_end}")
+            logger.info("No words found for subtitle generation at clip start %s", clip_start)
             return False
             
         logger.info(f"Found {len(words)} words for subtitle generation. Started chunking.")

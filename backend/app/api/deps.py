@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.database import SessionLocal
 from app.core.config import settings
 from app.models import User
+from app.services.identity_client import IdentityClient, IdentityClientError
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
@@ -18,7 +19,7 @@ def get_db() -> Generator:
         db.close()
 
 def get_current_user(
-    db: Session = Depends(get_db), token: str = Depends(oauth2_scheme)
+    token: str = Depends(oauth2_scheme)
 ) -> User:
     try:
         payload = jwt.decode(
@@ -35,7 +36,14 @@ def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials",
         )
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    return user
+    try:
+        user_data = IdentityClient().get_user_by_id(user_id)
+    except IdentityClientError as error:
+        raise HTTPException(
+            status_code=error.status_code, detail=error.detail
+        ) from error
+    return User(
+        id=user_data["id"],
+        email=user_data["email"],
+        created_at=user_data["created_at"],
+    )

@@ -1,15 +1,12 @@
-from datetime import timedelta
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
 
-from app.core.database import SessionLocal
 from app.api import deps
-from app.core import security
-from app.core.config import settings
 from app.models import User
 from app.schemas import UserCreate, UserResponse, Token
+from app.services.identity_client import IdentityClient, IdentityClientError
 
 router = APIRouter()
 
@@ -22,19 +19,12 @@ def register(
     """
     Create new user.
     """
-    user = db.query(User).filter(User.email == user_in.email).first()
-    if user:
+    try:
+        user = IdentityClient().register_user(user_in.email, user_in.password)
+    except IdentityClientError as error:
         raise HTTPException(
-            status_code=400,
-            detail="The user with this email already exists in the system.",
-        )
-    user = User(
-        email=user_in.email,
-        hashed_password=security.get_password_hash(user_in.password),
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+            status_code=error.status_code, detail=error.detail
+        ) from error
     return user
 
 @router.post("/login", response_model=Token)
@@ -44,17 +34,12 @@ def login_access_token(
     """
     OAuth2 compatible token login, get an access token for future requests
     """
-    user = db.query(User).filter(User.email == form_data.username).first()
-    if not user or not security.verify_password(form_data.password, user.hashed_password):
-        raise HTTPException(status_code=400, detail="Incorrect email or password")
-    
-    access_token_expires = timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)
-    return {
-        "access_token": security.create_access_token(
-            {"sub": user.id}, expires_delta=access_token_expires
-        ),
-        "token_type": "bearer",
-    }
+    try:
+        return IdentityClient().login(form_data.username, form_data.password)
+    except IdentityClientError as error:
+        raise HTTPException(
+            status_code=error.status_code, detail=error.detail
+        ) from error
 
 @router.get("/me", response_model=UserResponse)
 def read_current_user(
